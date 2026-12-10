@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Level with Progression</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #121622;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+      font-family: system-ui, sans-serif;
+    }
+    canvas {
+      background: #1b2236;
+      border-radius: 10px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="800" height="420"></canvas>
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const groundY = 340;
+    const obstaclesPerLevel = 4;
+
+    const player = {
+      x: 130,
+      y: groundY - 42,
+      size: 42,
+      vy: 0,
+      gravity: 0.72,
+      jumpForce: -14.5,
+      onGround: true,
+      scaleX: 1,
+      scaleY: 1,
+      flashTimer: 0
+    };
+
+    let level = 1;
+    let clearedInLevel = 0;
+    let levelFlashTimer = 0;
+    let hitFlashTimer = 0;
+    let speed = 5.2;
+    let spawnTimer = 0;
+    let obstacles = [];
+
+    function triggerJump() {
+      if (player.onGround) {
+        player.vy = player.jumpForce;
+        player.onGround = false;
+        player.scaleX = 0.78;
+        player.scaleY = 1.26;
+        player.flashTimer = 8;
+      }
+    }
+
+    function resetLevelRun() {
+      obstacles = [];
+      spawnTimer = 35;
+      clearedInLevel = 0;
+      player.y = groundY - player.size;
+      player.vy = 0;
+      player.onGround = true;
+      player.scaleX = 1.25;
+      player.scaleY = 0.76;
+    }
+
+    function advanceLevel() {
+      level += 1;
+      clearedInLevel = 0;
+      speed = 5.2 + (level - 1) * 0.9;
+      levelFlashTimer = 35;
+      obstacles = [];
+      spawnTimer = 45;
+    }
+
+    function spawnObstacle() {
+      const h = 32 + Math.floor(Math.random() * 24);
+      const w = 26 + Math.floor(Math.random() * 12);
+      obstacles.push({
+        x: canvas.width + 20,
+        y: groundY - h,
+        width: w,
+        height: h,
+        passed: false
+      });
+    }
+
+    function isColliding(a, b) {
+      return (
+        a.x < b.x + b.width &&
+        a.x + a.size > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.size > b.y
+      );
+    }
+
+    function update() {
+      // Smooth squash & stretch recovery
+      player.scaleX += (1 - player.scaleX) * 0.2;
+      player.scaleY += (1 - player.scaleY) * 0.2;
+
+      if (player.flashTimer > 0) player.flashTimer -= 1;
+      if (levelFlashTimer > 0) levelFlashTimer -= 1;
+      if (hitFlashTimer > 0) hitFlashTimer -= 1;
+
+      // Player vertical physics
+      player.vy += player.gravity;
+      player.y += player.vy;
+
+      if (player.y >= groundY - player.size) {
+        if (!player.onGround) {
+          player.scaleX = 1.28;
+          player.scaleY = 0.74;
+          player.flashTimer = 6;
+        }
+        player.y = groundY - player.size;
+        player.vy = 0;
+        player.onGround = true;
+      }
+
+      // Spawn & move obstacles
+      spawnTimer -= 1;
+      if (spawnTimer <= 0) {
+        spawnObstacle();
+        const minGap = Math.max(58, 92 - (level - 1) * 6);
+        spawnTimer = minGap + Math.floor(Math.random() * 34);
+      }
+
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const obs = obstacles[i];
+        obs.x -= speed;
+
+        if (isColliding(player, obs)) {
+          hitFlashTimer = 14;
+          resetLevelRun();
+          break;
+        }
+
+        if (!obs.passed && obs.x + obs.width < player.x) {
+          obs.passed = true;
+          clearedInLevel += 1;
+          if (clearedInLevel >= obstaclesPerLevel) {
+            advanceLevel();
+            break;
+          }
+        }
+
+        if (obs.x + obs.width < -40) {
+          obstacles.splice(i, 1);
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Subtle level-up pulse on background
+      if (levelFlashTimer > 0) {
+        ctx.fillStyle = "rgba(86, 207, 178, 0.14)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      } else if (hitFlashTimer > 0) {
+        ctx.fillStyle = "rgba(255, 107, 107, 0.16)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // Level progression indicator (simple bars along top)
+      const barWidth = 54;
+      const gap = 10;
+      const startX = (canvas.width - (obstaclesPerLevel * barWidth + (obstaclesPerLevel - 1) * gap)) / 2;
+      for (let i = 0; i < obstaclesPerLevel; i++) {
+        ctx.fillStyle = i < clearedInLevel ? "#56cfb2" : "#2c3654";
+        ctx.fillRect(startX + i * (barWidth + gap), 24, barWidth, 10);
+      }
+
+      // Level number dots on top-left (no text clutter)
+      for (let l = 1; l <= level; l++) {
+        ctx.fillStyle = "#ffd166";
+        ctx.beginPath();
+        ctx.arc(28 + (l - 1) * 18, 29, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Ground line
+      ctx.fillStyle = "#39466a";
+      ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+
+      // Obstacles
+      ctx.fillStyle = "#ff6b6b";
+      for (const obs of obstacles) {
+        ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+      }
+
+      // Player with squash & stretch
+      const drawWidth = player.size * player.scaleX;
+      const drawHeight = player.size * player.scaleY;
+      const drawX = player.x + (player.size - drawWidth) / 2;
+      const drawY = player.y + (player.size - drawHeight);
+
+      ctx.fillStyle = player.flashTimer > 0 ? "#ffd166" : "#4cc9f0";
+      ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        triggerJump();
+      }
+    });
+
+    canvas.addEventListener("pointerdown", triggerJump);
+
+    loop();
+  </script>
+</body>
+</html>
